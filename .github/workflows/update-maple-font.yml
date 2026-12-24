@@ -76,6 +76,7 @@ jobs:
             cp --remove-destination aevre.files.tar.gz aevre.files
             pacman -Qip "$package"
           '
+          sudo chown -R "$(id -u):$(id -g)" build
       - name: Publish package before database
         if: steps.changed.outputs.update == 'true'
         env:
