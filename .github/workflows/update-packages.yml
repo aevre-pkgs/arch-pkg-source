@@ -1,0 +1,96 @@
+name: Update pacman package index
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - packages.json
+      - update.py
+      - tests/**
+      - .github/workflows/update-packages.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pacman-repository-index
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test package discovery
+        run: python3 -m unittest discover -s tests
+      - name: Download latest package releases
+        run: python3 update.py --download-only
+      - name: Generate pacman database from downloaded packages
+        run: |
+          docker run --rm -v "$PWD/build:/build" archlinux:base-devel bash -euo pipefail -c '
+            cd /build
+            repo-add aevre.db.tar.gz packages/*.pkg.tar.zst
+          '
+          sudo chown -R "$(id -u):$(id -g)" build
+          rm -f build/aevre.db build/aevre.files
+          cp build/aevre.db.tar.gz build/aevre.db
+          cp build/aevre.files.tar.gz build/aevre.files
+      - name: Check collected package set
+        id: changed
+        run: |
+          set -euo pipefail
+          exists=false
+          changed=true
+          if gh release view pacman-repo --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            exists=true
+            mkdir -p build/previous
+            if gh release download pacman-repo --repo "$GITHUB_REPOSITORY" --pattern release.json --dir build/previous; then
+              if cmp -s build/release.json build/previous/release.json; then
+                changed=false
+              fi
+            fi
+          fi
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Publish package assets and index
+        if: steps.changed.outputs.changed == 'true'
+        env:
+          RELEASE_EXISTS: ${{ steps.changed.outputs.exists }}
+        run: |
+          set -euo pipefail
+          cd build
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          packages = json.loads(Path('release.json').read_text())['packages']
+          Path('release-notes.md').write_text('Pacman repository package index.\n\n' +
+              '\n'.join(f"- {p['name']} from `{p['repository']}` release `{p['tag']}`" for p in packages) + '\n')
+          PY
+          if [[ "$RELEASE_EXISTS" == false ]]; then
+            gh release create pacman-repo --repo "$GITHUB_REPOSITORY" --title 'Aevre Arch package repository' --notes-file release-notes.md --target "$GITHUB_SHA"
+          fi
+          mapfile -t packages < <(python3 -c 'import json; print("\n".join(p["name"] for p in json.load(open("release.json"))["packages"]))')
+          mapfile -t old_packages < <(gh release view pacman-repo --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(test("\\.pkg\\.tar\\.|^PKGBUILD$"))')
+          for package in "${packages[@]}"; do
+            gh release upload pacman-repo "packages/$package" --repo "$GITHUB_REPOSITORY" --clobber
+          done
+          gh release upload pacman-repo aevre.files aevre.db release.json --repo "$GITHUB_REPOSITORY" --clobber
+          for old_package in "${old_packages[@]}"; do
+            keep=false
+            for package in "${packages[@]}"; do
+              [[ "$old_package" == "$package" ]] && keep=true
+            done
+            if [[ "$keep" == false ]]; then
+              gh release delete-asset pacman-repo "$old_package" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
+          gh release edit pacman-repo --repo "$GITHUB_REPOSITORY" --notes-file release-notes.md

@@ -1,47 +1,43 @@
-# Aevre packages
+# Aevre Arch package source
 
-Personal pacman binary repository for Arch Linux, hosted on GitHub Releases.
-
-Currently includes `maple-mono-nf-cn-custom`, the customized Maple Mono Nerd Font with Simplified Chinese coverage. All 16 static weights and italic styles are packaged from `aevre/maple-font` releases.
+Personal pacman repository for packages built and published by the software repositories in the `aevre-pkgs` GitHub organization. This repository only discovers package Release assets, downloads and verifies them, maintains the shared pacman database, and mirrors the current package assets into one rolling Release. It does not build software packages.
 
 ## Use
 
-Add the following to `/etc/pacman.conf`.
+Add this section to `/etc/pacman.conf`.
 
 ```ini
 [aevre]
 SigLevel = Optional TrustAll
-Server = https://github.com/aevre/aevre-packages/releases/download/pacman-repo
+Server = https://github.com/aevre-pkgs/arch-pkg-source/releases/download/pacman-repo
 ```
 
-Install with a full system upgrade.
+Then install with a full system upgrade.
 
 ```sh
 sudo pacman -Syu maple-mono-nf-cn-custom
 ```
 
-Packages and repository metadata are currently unsigned. The repository-specific `SigLevel` allows unsigned packages over GitHub HTTPS. Keep it scoped to `[aevre]`.
+The repository database and packages are unsigned. Keep `SigLevel` scoped to this repository. HTTPS and release SHA256 values protect transport and update ingestion, while pacman itself does not authenticate the publisher. The source uses one rolling `pacman-repo` Release.
 
-## Automatic updates
+## Package publisher contract
 
-The workflow runs every six hours and supports manual dispatch. It selects the newest published, non-draft, non-prerelease tag matching `v<version>-custom-<commit>` from `aevre/maple-font`.
+Each software repository builds its own Arch package and attaches the versioned `.pkg.tar.zst` to the matching stable GitHub Release. The package filename must be unique across this repository. Releases should be immutable after publication and provide a GitHub SHA256 asset digest.
 
-`update.py` checks that all 16 font assets exist, pins their SHA256 values from the release manifest, compares GitHub asset digests when available, and pins the matching upstream OFL license to an immutable source commit. `makepkg` verifies every source checksum before packaging.
+`packages.json` registers each software repository, its accepted stable tag pattern, package name, and package asset filename pattern. The scheduled workflow checks all registered repositories every six hours. It downloads matching assets, verifies SHA256 against GitHub's Release asset digest, merges them into `aevre.db` and `aevre.files`, and publishes the package assets and updated indexes. It never builds software.
 
-The package version includes the font release timestamp, for example `7.9.r20261224040222-1`. A new configuration release of the same font version therefore upgrades normally. The package uploads before the database, and older package files remain available for clients with cached databases. The fixed `pacman-repo` release holds `aevre.db`, `aevre.files`, versioned packages, the current generated `PKGBUILD`, and `release.json`. GitHub Release asset replacement has a short availability gap during database updates.
+Adding software means adding another entry to `packages.json` and publishing compliant packages from that software's own repository. The rolling Release removes old package assets after the current package and database have uploaded successfully. The package filename must include its version so clients with cached databases can still download their selected version. Updates to one registered package do not remove the others.
 
-A font release must be published before this repository can package it. Local configuration commits in `maple-font` are only picked up after a new font Release exists.
+The repository index updater is serialized to prevent two concurrent runs from publishing inconsistent indexes. A manual workflow dispatch performs the same discovery and update. The source repository never runs `makepkg` and never rebuilds a software package. It only downloads the already-built package asset from the software Release, verifies it, and runs `repo-add`.
 
-## Local validation
+## Maple Mono
 
-On Arch Linux with `gh`, `python`, `base-devel`, and GitHub CLI authentication available.
+`aevre-pkgs/maple-font` builds `maple-mono-nf-cn-custom` from its generated NF-CN TTFs, then attaches the Arch package and its generated PKGBUILD to the same custom font Release. The source repository discovers that package using its entry in `packages.json`.
+
+## Local checks
 
 ```sh
 python -m unittest discover -s tests
-python update.py
-cd build
-makepkg --noconfirm
-repo-add aevre.db.tar.gz ./*.pkg.tar.zst
 ```
 
-Generated recipes and build outputs live in ignored `build/`. The workflow builds inside the official `archlinux:base-devel` container and needs only the built-in `GITHUB_TOKEN` with `contents: write` for publishing.
+On an Arch host, `python update.py` downloads and verifies registered packages and updates a local database. It requires `gh`, `curl`, `sha256sum`, and `repo-add`. Use `python update.py --download-only` to test collection without generating the database.

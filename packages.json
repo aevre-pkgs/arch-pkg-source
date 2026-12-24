@@ -1,0 +1,10 @@
+{
+  "packages": [
+    {
+      "repository": "aevre-pkgs/maple-font",
+      "package_name": "maple-mono-nf-cn-custom",
+      "tag_pattern": "^v[0-9]+\\.[0-9]+(?:\\.[0-9]+)?-custom-[0-9a-f]{8,40}$",
+      "asset_pattern": "^maple-mono-nf-cn-custom-[0-9][A-Za-z0-9._+-]*-[0-9]+-any\\.pkg\\.tar\\.zst$"
+    }
+  ]
+}
