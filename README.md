@@ -34,6 +34,10 @@ The repository index updater is serialized to prevent two concurrent runs from p
 
 `aevre-pkgs/maple-font` builds `maple-mono-nf-cn-custom` from its generated NF-CN TTFs, then attaches the Arch package and its generated PKGBUILD to the same custom font Release. The source repository discovers that package using its entry in `packages.json`.
 
+## Maintenance
+
+See [MAINTAINING.md](MAINTAINING.md) for the package publisher contract, adding software, Maple Mono release flow, source updates, rollback handling, and troubleshooting.
+
 ## Local checks
 
 ```sh
